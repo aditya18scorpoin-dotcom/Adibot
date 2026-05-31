@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Universal AI Chat Interface</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+    <style>
+        /* Custom scrollbar configurations */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(156, 163, 175, 0.3);
+            border-radius: 4px;
+        }
+        .dark .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(156, 163, 175, 0.2);
+        }
+        /* Mobile safe heights and interactive UI optimization */
+        body {
+            -webkit-tap-highlight-color: transparent;
+            position: fixed;
+            inset: 0;
+            overflow: hidden;
+        }
+        /* Markdown internal typography styling */
+        .prose pre {
+            background-color: #f3f4f6;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            overflow-x: auto;
+            margin: 0.5rem 0;
+        }
+        .dark .prose pre {
+            background-color: #1f2937;
+        }
+        .prose code {
+            font-family: monospace;
+            font-size: 0.875em;
+        }
+        .prose p {
+            margin-bottom: 0.75rem;
+            line-height: 1.6;
+        }
+        .prose ul, .prose ol {
+            padding-left: 1.5rem;
+            margin-bottom: 0.75rem;
+        }
+        .prose ul { list-style-type: disc; }
+        .prose ol { list-style-type: decimal; }
+        
+        /* Cursor typing pulse animation for token streaming */
+        .typing-cursor::after {
+            content: '▎';
+            animation: blink 1s infinite;
+        }
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 font-sans transition-colors duration-200">
+
+    <div id="loading" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-white dark:bg-gray-900 transition-opacity duration-300">
+        <div class="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+        <p class="text-gray-600 dark:text-gray-400 font-medium tracking-wide">Initializing AI Environment...</p>
+    </div>
+
+    <div id="app" class="hidden h-full flex overflow-hidden relative">
+        
+        <div id="sidebarOverlay" class="fixed inset-0 bg-black/40 z-30 opacity-0 pointer-events-none transition-opacity duration-300 md:hidden" onclick="toggleSidebar()"></div>
+
+        <aside id="sidebar" class="fixed inset-y-0 left-0 w-72 bg-gray-100 dark:bg-gray-950 border-r border-gray-200 dark:border-gray-800 flex flex-col z-40 transform -translate-x-full transition-transform duration-300 md:relative md:translate-x-0">
+            <div class="p-4 flex items-center justify-between border-b border-gray-200 dark:border-gray-800">
+                <div class="flex items-center gap-2 font-semibold text-lg tracking-tight">
+                    <i data-lucide="sparkles" class="w-5 h-5 text-blue-500"></i>
+                    <span>Nexus AI</span>
+                </div>
+                <button onclick="toggleSidebar()" class="p-2 hover:bg-gray-200 dark:hover:bg-gray-800 rounded-lg md:hidden text-gray-500">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-4">
+                <button onclick="createNewChat()" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-850 border border-gray-200 dark:border-gray-800 rounded-xl font-medium text-sm transition-all shadow-xs group cursor-pointer">
+                    <i data-lucide="plus" class="w-4 h-4 text-blue-500 transition-transform group-hover:rotate-90"></i>
+                    <span>New chat</span>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto custom-scrollbar px-3 space-y-1" id="chatList">
+                </div>
+
+            <div class="p-4 border-t border-gray-200 dark:border-gray-800 space-y-2 bg-gray-100 dark:bg-gray-950">
+                <button onclick="openModal('settingsModal')" class="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-gray-200 dark:hover:bg-gray-800 rounded-xl text-sm font-medium text-gray-700 dark:text-gray-300 transition-colors cursor-pointer">
+                    <i data-lucide="settings" class="w-4 h-4"></i>
+                    <span class="flex-1 text-left">Settings Configuration</span>
+                </button>
+                <button onclick="toggleDarkMode()" class="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-gray-200 dark:hover:bg-gray-800 rounded-xl text-sm font-medium text-gray-700 dark:text-gray-300 transition-colors cursor-pointer">
+                    <i id="themeIcon" data-lucide="moon" class="w-4 h-4"></i>
+                    <span id="themeText" class="flex-1 text-left">Dark Mode</span>
+                </button>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col min-w-0 bg-white dark:bg-gray-900 relative h-full">
+            
+            <header class="h-14 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4 z-20 bg-white/80 dark:bg-gray-900/80 backdrop-blur-md">
+                <div class="flex items-center gap-3">
+                    <button onclick="toggleSidebar()" class="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl text-gray-600 dark:text-gray-400 md:hidden">
+                        <i data-lucide="menu" class="w-5 h-5"></i>
+                    </button>
+                    <div>
+                        <h2 id="currentChatTitle" class="font-semibold text-sm md:text-base line-clamp-1">New Conversation Thread</h2>
+                        <p id="currentChatModelMeta" class="text-xs text-gray-500 dark:text-gray-400 font-mono mt-0.5"></p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1">
+                    <button onclick="openModal('systemPromptModal')" class="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl text-gray-600 dark:text-gray-400 relative group" title="System Prompt">
+                        <i data-lucide="terminal" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </header>
+
+            <div id="messageArea" class="flex-1 overflow-y-auto custom-scrollbar px-4 py-6 space-y-6 md:space-y-8 pb-32">
+                <div id="welcomeScreen" class="max-w-2xl mx-auto text-center py-12 md:py-20 px-4 space-y-4">
+                    <div class="w-16 h-16 bg-blue-50 dark:bg-blue-950/50 rounded-2xl flex items-center justify-center mx-auto mb-6">
+                        <i data-lucide="bot" class="w-8 h-8 text-blue-500"></i>
+                    </div>
+                    <h1 class="text-3xl md:text-4xl font-bold tracking-tight bg-gradient-to-r from-blue-600 to-indigo-500 dark:from-blue-400 dark:to-indigo-300 bg-clip-text text-transparent">
+                        How can I help you today?
+                    </h1>
+                    <p class="text-gray-500 dark:text-gray-400 max-w-md mx-auto text-sm md:text-base">
+                        An advanced zero-build interface processing pipeline configured for seamless API integration architectures.
+                    </p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl mx-auto pt-8">
+                        <button onclick="prefillInput('Explain Quantum Computing architectural primitives like I am 5.')" class="p-3.5 text-left bg-gray-50 dark:bg-gray-850 hover:bg-gray-100 dark:hover:bg-gray-800 border border-gray-200/60 dark:border-gray-800/60 rounded-xl text-xs font-medium text-gray-700 dark:text-gray-300 transition-all cursor-pointer">
+                            💡 Explain Quantum Computing primitives simply
+                        </button>
+                        <button onclick="prefillInput('Write a robust, responsive modern CSS layout framework using grid specs.')" class="p-3.5 text-left bg-gray-50 dark:bg-gray-850 hover:bg-gray-100 dark:hover:bg-gray-800 border border-gray-200/60 dark:border-gray-800/60 rounded-xl text-xs font-medium text-gray-700 dark:text-gray-300 transition-all cursor-pointer">
+                            💻 Code responsive CSS Grid layouts
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-white via-white to-transparent dark:from-gray-900 dark:via-gray-900 p-4 md:p-6 pointer-events-none">
+                <div class="max-w-3xl mx-auto pointer-events-auto">
+                    <form id="chatForm" onsubmit="handleChatSubmit(event)" class="relative flex items-end gap-2 bg-gray-50 dark:bg-gray-850 border border-gray-200 dark:border-gray-800 rounded-2xl p-2 shadow-lg focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500 transition-all">
+                        <textarea id="userInput" rows="1" placeholder="Message Nexus AI..." 
+                            class="flex-1 max-h-48 resize-none bg-transparent border-0 outline-none focus:ring-0 text-sm md:text-base py-2.5 px-3 custom-scrollbar text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500"
+                            oninput="adjustTextareaHeight(this)"
+                            onkeydown="handleKeyDown(event)"></textarea>
+                        
+                        <button type="submit" id="sendBtn" class="p-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 text-white rounded-xl disabled:opacity-40 disabled:hover:bg-blue-600 transition-all cursor-pointer shadow-sm">
+                            <i data-lucide="arrow-up" class="w-5 h-5"></i>
+                        </button>
+                    </form>
+                    <p class="text-[10px] text-center text-gray-400 dark:text-gray-500 mt-2">
+                        Nexus Engine can output inaccurate data. Validate production infrastructure variables directly.
+                    </p>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div id="settingsModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 opacity-0 pointer-events-none transition-opacity duration-200 bg-black/50 backdrop-blur-xs">
+        <div class="bg-white dark:bg-gray-850 rounded-2xl max-w-md w-full border border-gray-200 dark:border-gray-800 shadow-2xl overflow-hidden transform scale-95 transition-transform duration-200 modal-content">
+            <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+                <h3 class="font-semibold text-lg flex items-center gap-2">
+                    <i data-lucide="sliders" class="w-5 h-5 text-blue-500"></i>
+                    <span>Engine Settings</span>
+                </h3>
+                <button onclick="closeModal('settingsModal')" class="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg text-gray-500">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div class="p-6 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">OpenRouter API Key</label>
+                    <input type="password" id="apiKeyInput" placeholder="sk-or-v1-..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Target Model Identifier</label>
+                    <input type="text" id="modelInput" placeholder="deepseek/deepseek-r1:free" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono transition-all">
+                </div>
+            </div>
+            <div class="px-6 py-4 border-t border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/50 flex justify-end gap-3">
+                <button onclick="closeModal('settingsModal')" class="px-4 py-2 text-sm font-medium hover:bg-gray-200 dark:hover:bg-gray-800 rounded-xl transition-colors cursor-pointer">Cancel</button>
+                <button onclick="saveSettings()" class="px-4 py-2 text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-colors cursor-pointer shadow-sm">Save Config</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="systemPromptModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 opacity-0 pointer-events-none transition-opacity duration-200 bg-black/50 backdrop-blur-xs">
+        <div class="bg-white dark:bg-gray-850 rounded-2xl max-w-lg w-full border border-gray-200 dark:border-gray-800 shadow-2xl overflow-hidden transform scale-95 transition-transform duration-200 modal-content">
+            <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+                <h3 class="font-semibold text-lg flex items-center gap-2">
+                    <i data-lucide="terminal" class="w-5 h-5 text-blue-500"></i>
+                    <span>System Constraints Prompt</span>
+                </h3>
+                <button onclick="closeModal('systemPromptModal')" class="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg text-gray-500">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div class="p-6 space-y-4">
+                <p class="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                    Define system personas, functional operations rules, structural limits, or behaviors enforced strictly across active conversational inferences.
+                </p>
+                <div>
+                    <textarea id="systemPromptInput" rows="5" placeholder="You are a helpful assistant..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all custom-scrollbar"></textarea>
+                </div>
+            </div>
+            <div class="px-6 py-4 border-t border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/50 flex justify-end gap-3">
+                <button onclick="closeModal('systemPromptModal')" class="px-4 py-2 text-sm font-medium hover:bg-gray-200 dark:hover:bg-gray-800 rounded-xl transition-colors cursor-pointer">Cancel</button>
+                <button onclick="saveSystemPrompt()" class="px-4 py-2 text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-colors cursor-pointer shadow-sm">Apply Context</button>
+            </div>
+        </div>
+    </div>
+
+
+    <script type="text/javascript">
+        // Application State Vector
+        let state = {
+            chats: [],
+            currentChatId: null,
+            settings: {
+                apiKey: '',
+                model: 'deepseek/deepseek-r1:free',
+                globalSystemPrompt: 'You are an advanced, empathetic AI core built to deliver concise, insightful frontend structural responses.'
+            },
+            theme: 'light',
+            isStreaming: false,
+            abortController: null
+        };
+
+        // Application Lifecyle Boot Controller Initialization Execution Block
+        window.addEventListener('DOMContentLoaded', () => {
+            try {
+                // Read vector inputs from physical localStorage engines
+                loadStateFromStorage();
+                
+                // Establish client UI view synchronization bindings
+                syncThemeUI();
+                renderChatList();
+                
+                // Enforce active conversational threads safely
+                if (state.chats.length === 0) {
+                    createNewChat();
+                } else {
+                    switchActiveChat(state.chats[0].id);
+                }
+
+                // Initialize Icon Matrices safely
+                lucide.createIcons();
+
+                // Structural Delay clear to allow rendering and clear raw UI thread artifacts
+                setTimeout(() => {
+                    const loader = document.getElementById('loading');
+                    const appLayout = document.getElementById('app');
+                    if (loader) loader.classList.add('opacity-0');
+                    if (appLayout) appLayout.classList.remove('hidden');
+                    setTimeout(() => loader && loader.remove(), 300);
+                }, 400);
+
+            } catch (runtimeError) {
+                console.error("Critical Fault Context Intercepted During Bootstrap Workflow: ", runtimeError);
+                alert("Runtime boot validation exception detected. Storage clearing might be required.");
+            }
+        });
+
+        // LocalStorage Access Orchestration Layer Engine Mechanics
+        function loadStateFromStorage() {
+            try {
+                const storedSettings = localStorage.getItem('nexus_settings');
+                if (storedSettings) state.settings = { ...state.settings, ...JSON.parse(storedSettings) };
+
+                const storedChats = localStorage.getItem('nexus_chats');
+                if (storedChats) state.chats = JSON.parse(storedChats);
+
+                const storedTheme = localStorage.getItem('nexus_theme');
+                if (storedTheme) {
+                    state.theme = storedTheme;
+                } else {
+                    state.theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                }
+            } catch (err) {
+                console.warn("Unable to securely access web storage constructs: ", err);
+            }
+        }
+
+        function saveChatsToStorage() {
+            try {
+                localStorage.setItem('nexus_chats', JSON.stringify(state.chats));
+            } catch (err) {
+                console.error("Vector structural state backup synchronization exception: ", err);
+            }
+        }
+
+        // Theme Vector Toggles & Application Core Configuration Adjustments
+        function toggleDarkMode() {
+            state.theme = state.theme === 'light' ? 'dark' : 'light';
+            localStorage.setItem('nexus_theme', state.theme);
+            syncThemeUI();
+        }
+
+        function syncThemeUI() {
+            const htmlElement = document.documentElement;
+            const iconNode = document.getElementById('themeIcon');
+            const textNode = document.getElementById('themeText');
+            
+            if (state.theme === 'dark') {
+                htmlElement.classList.add('dark');
+                if (textNode) textNode.innerText = 'Light Mode';
+                if (iconNode) {
+                    iconNode.setAttribute('data-lucide', 'sun');
+                    lucide.createIcons({ attrs: { id: 'themeIcon' } });
+                }
+            } else {
+                htmlElement.classList.remove('dark');
+                if (textNode) textNode.
